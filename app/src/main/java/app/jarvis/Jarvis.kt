@@ -240,6 +240,14 @@ class Jarvis(context: Context) {
                 null
             }
         }
+        is Action.OpenApp -> {
+            val pkg = matchApp(a.name, ctx.launchableApps())
+            val intent = pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+            if (intent == null) "I could not find a single app called \"${a.name}\", sir." else {
+                ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                null
+            }
+        }
         Action.PlanTomorrow -> {
             ctx.startActivity(
                 Intent(ctx, ChatActivity::class.java)

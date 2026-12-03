@@ -37,6 +37,8 @@ sealed class Action {
     /** Goes off [inMinutes] from now, or at [time] (HH:mm) on [date] (yyyy-MM-dd; null is the next time the clock shows it). */
     data class AddReminder(val text: String, val date: String? = null, val time: String? = null, val inMinutes: Int? = null) : Action()
     data class RemoveReminder(val text: String) : Action()
+    /** Opens the installed app whose name best matches [name]. */
+    data class OpenApp(val name: String) : Action()
     data object Listen : Action()
     /** The long recording, but what's told is the day's plan rather than the journal. */
     data object ListenPlan : Action()
@@ -309,6 +311,25 @@ private val CAPTURE = Regex(
     setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
 )
 
+/** "open whatsapp", "launch the camera app", "please open Chrome". */
+private val OPEN_APP = Regex(
+    """^(?:please\s+)?(?:open|launch)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)(?:\s+app(?:lication)?)?$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The installed app a spoken [name] means, from app label -> package, or null when none or several fit. */
+fun matchApp(name: String, apps: Map<String, String>): String? {
+    val want = normalize(name).trim()
+    if (want.isEmpty()) return null
+    apps.entries.filter { normalize(it.key).trim() == want }.map { it.value }.distinct().singleOrNull()?.let { return it }
+    for (hit in listOf<(String) -> Boolean>({ it.startsWith(want) }, { it.contains(want) })) {
+        val found = apps.entries.filter { hit(normalize(it.key)) }.map { it.value }.distinct()
+        if (found.size == 1) return found[0]
+        if (found.size > 1) return null
+    }
+    return null
+}
+
 /** The fixed sentences that work with the PC off. Anything else needs Claude and gets null. */
 fun parseCommand(spoken: String, today: LocalDate = LocalDate.now(), now: LocalDateTime? = null): Action? {
     val text = withoutWakeWord(spoken).trimEnd('.', '!', '?', ',', ' ')
@@ -317,6 +338,10 @@ fun parseCommand(spoken: String, today: LocalDate = LocalDate.now(), now: LocalD
     REMIND_REMOVE.find(n)?.let { return parseReminder(text, today, now) }
     if (Regex("""\balarm\b|\bwake\s+me\b""").containsMatchIn(n)) return parseAlarm(n)
     if (PLAN_TOMORROW.containsMatchIn(n)) return Action.PlanTomorrow
+    OPEN_APP.find(text)?.let { m ->
+        val name = m.groupValues[1].trim()
+        if (name.isNotEmpty()) return Action.OpenApp(name)
+    }
     CAPTURE.find(text)?.let { m ->
         val body = m.groupValues[3].trim()
         if (body.isNotEmpty()) return Action.Capture(if (m.groupValues[2].isNotEmpty()) "note" else "idea", body)
@@ -422,6 +447,7 @@ fun confirmation(a: Action): String = when (a) {
     is Action.RemoveReminder -> "Reminder removed, sir."
     Action.Listen, Action.ListenPlan -> "Listening, sir."
     Action.PlanTomorrow -> "Let us plan tomorrow, sir."
+    is Action.OpenApp -> "Opening ${a.name}, sir."
     is Action.SetSchedule -> "I have written the hourly plan, sir."
 }
 

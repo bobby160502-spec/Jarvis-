@@ -280,4 +280,17 @@ class CommandsTest {
         assertTrue("steady noise stops counting as speech: $fan", fan != null && fan < 300)
         assertEquals("a pause shorter than the limit continues", 20 + 8 + 20 + 12, Endpointer(1200, 6000, 30000).run(3000.0 to 20, 100.0 to 8, 3000.0 to 20, 100.0 to 50))
     }
+
+    @Test fun openApp() {
+        assertEquals(Action.OpenApp("whatsapp"), parseCommand("open whatsapp"))
+        assertEquals(Action.OpenApp("camera"), parseCommand("Jarvis, launch the camera app."))
+        assertEquals(Action.OpenApp("chrome"), parseCommand("please open up Chrome"))
+        assertEquals(Action.AddTodo("open the window"), parseCommand("add open the window"))
+        val apps = mapOf("WhatsApp" to "com.whatsapp", "WhatsApp Business" to "com.whatsapp.w4b", "Chrome" to "com.android.chrome", "Camera" to "cam", "Google Camera" to "gcam")
+        assertEquals("com.whatsapp", matchApp("whatsapp", apps))
+        assertEquals("com.android.chrome", matchApp("chrom", apps))
+        assertEquals("cam", matchApp("camera", apps))
+        assertNull("nothing fits", matchApp("spotify", apps))
+        assertNull("blank", matchApp("  ", apps))
+    }
 }
