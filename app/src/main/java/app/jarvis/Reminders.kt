@@ -100,5 +100,25 @@ object Reminders {
 
 /** The alarm going off, the phone starting up, or the app being updated: all mean "check again". */
 class ReminderReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, i: Intent) = Reminders.sync(ctx)
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val action = intent.action ?: return
+
+        // Always re-sync reminders
+        Reminders.sync(ctx)
+
+        // On boot or after update → also start the voice service (if MIC is ON)
+        if (action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
+            action == "android.intent.action.QUICKBOOT_POWERON") {
+
+            val store = Store(ctx)
+            if (store.voiceOn) {
+                // Delay so the system is fully ready after reboot
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    VoiceService.ensure(ctx, store)
+                }, 12_000)
+            }
+        }
+    }
 }
