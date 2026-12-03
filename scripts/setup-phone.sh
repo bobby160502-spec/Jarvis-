@@ -17,6 +17,7 @@ try() { adb shell "$@" >/dev/null 2>&1 && echo "  ok: $*" || echo "  skipped (do
 echo "Granting permissions"
 try pm grant $PKG android.permission.RECORD_AUDIO
 try pm grant $PKG android.permission.POST_NOTIFICATIONS
+try pm grant $PKG android.permission.READ_CONTACTS
 # Sideloaded apps need this before Android lets their accessibility service be switched on (Android 13+).
 try appops set $PKG ACCESS_RESTRICTED_SETTINGS allow
 try appops set $PKG GET_USAGE_STATS allow

@@ -3,6 +3,10 @@ package app.jarvis
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -112,8 +116,10 @@ class Jarvis(context: Context) {
     fun offline(spoken: String): Pair<String, Action?> {
         val a = parseHabit(spoken, store.habits().map { it.name }, store.todayDate) ?: parseCommand(spoken, now = LocalDateTime.now())
         val failure = a?.let(::perform)
-        if (a == null) store.queueSaid(PendingSaid(LocalDateTime.now().withNano(0).toString(), spoken.trim()))
+        val phoneOnly = cfg.bridgeUrl.isBlank()
+        if (a == null && !phoneOnly) store.queueSaid(PendingSaid(LocalDateTime.now().withNano(0).toString(), spoken.trim()))
         val line = when {
+            a == null && phoneOnly -> ChatLine("jarvis", "normal", "I did not understand that, sir. Try \"remind me to drink water in 10 minutes\", \"call Mom\", \"open YouTube\" or \"note: buy milk\".")
             a == null -> ChatLine("jarvis", "normal", "I cannot reach your computer, sir. I have kept what you said and will see to it once the connection is back. To save it as an idea or a note right away, start with \"idea:\" or \"note:\".")
             failure != null -> ChatLine("jarvis", "caution", failure)
             else -> ChatLine("jarvis", "positive", confirmation(a))
@@ -230,6 +236,8 @@ class Jarvis(context: Context) {
             store.vault.capture(a, store.today)
             null
         }
+        is Action.Call -> call(a.who)
+        is Action.OpenApp -> openApp(a.name)
         Action.Listen -> if (VoiceService.current?.dictate() != null) null else "The microphone is off, sir. You can turn it on from the home screen."
         Action.ListenPlan -> if (VoiceService.current?.dictate(plan = true) != null) null else "The microphone is off, sir. You can turn it on from the home screen."
         is Action.SetSchedule -> {
@@ -342,6 +350,48 @@ class Jarvis(context: Context) {
         if (failure == null) Live.tasksChanged()
         return failure
     }
+
+    /** Fills in the dialer; placing the call stays with the user. */
+    private fun call(who: String): String? {
+        dialNumber(who)?.let { return dial(it) }
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return "I need your contacts to find $who, sir. Allow Contacts for Jarvis in Settings, Apps, Jarvis, Permissions."
+        }
+        val found = runCatching { contacts(who) }.getOrDefault(emptyList())
+        val exact = found.filter { normalize(it.first) == normalize(who) }
+        val hits = exact.ifEmpty { found }
+        val names = hits.map { it.first }.distinct()
+        return when {
+            hits.isEmpty() -> "I found no contact called $who with a number, sir."
+            names.size > 1 -> "Several contacts match $who, sir: ${names.take(5).joinToString(", ")}. Say the full name."
+            else -> dial(hits.first().second)
+        }
+    }
+
+    /** Name and number of every contact matching [who], the default number first. */
+    private fun contacts(who: String): List<Pair<String, String>> {
+        val uri = Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(who))
+        val columns = arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER)
+        return ctx.contentResolver.query(uri, columns, null, null, "${Phone.IS_SUPER_PRIMARY} DESC")?.use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0).orEmpty() to c.getString(1).orEmpty()) }
+        }.orEmpty().filter { it.second.isNotBlank() }
+    }
+
+    private fun dial(number: String?): String? =
+        start(Intent(Intent.ACTION_DIAL, number?.let { Uri.fromParts("tel", it, null) }), "I could not open the dialer, sir.")
+
+    private fun openApp(name: String): String? {
+        if (isDialerName(name)) return dial(null)
+        val pm = ctx.packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+        val hit = matchApp(name, apps) ?: return "I could not tell which app \"$name\" is, sir."
+        val intent = pm.getLaunchIntentForPackage(hit.second) ?: return "${hit.first} cannot be opened, sir."
+        return start(intent, "I could not open ${hit.first}, sir.")
+    }
+
+    private fun start(intent: Intent, failure: String): String? =
+        runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.fold({ null }, { failure })
 
     private fun setAlarm(a: Action.SetAlarm): String? {
         if (alarmWouldRingToday(LocalDateTime.now(), a, cfg.times.wakeFrom)) {
