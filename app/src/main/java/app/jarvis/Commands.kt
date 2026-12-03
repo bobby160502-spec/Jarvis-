@@ -37,6 +37,10 @@ sealed class Action {
     /** Goes off [inMinutes] from now, or at [time] (HH:mm) on [date] (yyyy-MM-dd; null is the next time the clock shows it). */
     data class AddReminder(val text: String, val date: String? = null, val time: String? = null, val inMinutes: Int? = null) : Action()
     data class RemoveReminder(val text: String) : Action()
+    /** Opens the dialer for a contact's name or a number; the user presses the call button. */
+    data class Call(val who: String) : Action()
+    /** Opens an installed app by the name under its icon. */
+    data class OpenApp(val name: String) : Action()
     data object Listen : Action()
     /** The long recording, but what's told is the day's plan rather than the journal. */
     data object ListenPlan : Action()
@@ -309,6 +313,32 @@ private val CAPTURE = Regex(
     setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
 )
 
+/** "call Varun", "call to Varun open phone app", "please dial 98765 43210". */
+private val CALL = Regex("""^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:make\s+a\s+call\s+to|call|dial|ring)\s+(?:to\s+|up\s+)?(.+?)(?:\s+(?:and\s+)?open\s+(?:the\s+|my\s+)?(?:phone|dialer)(?:\s+app)?)?(?:\s+please)?$""")
+/** "open YouTube", "launch the camera app". */
+private val OPEN_APP = Regex("""^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:open|launch)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)(?:\s+app)?(?:\s+please)?$""")
+/** A call meant for later is not one to place now. */
+private val LATER = Regex("""\b(?:$DAY_WORDS|later|at\s+\d|in\s+\d+\s+(?:minutes?|mins?|hours?))\b""")
+
+private val DIALER_NAMES = setOf("phone", "dialer", "dialler")
+
+/** Whether an app asked for by [name] is just the dialer, whatever the phone calls its own. */
+fun isDialerName(name: String) = normalize(name.trim()) in DIALER_NAMES
+
+/** The number in [who] if it is one rather than a name. */
+fun dialNumber(who: String): String? =
+    who.filterNot { it == ' ' || it == '-' }.takeIf { Regex("""\+?[0-9]{3,15}""").matches(it) }
+
+/** The app (label to package) meant by [name]: the same label, else the only one containing it. */
+fun matchApp(name: String, apps: List<Pair<String, String>>): Pair<String, String>? {
+    fun key(s: String) = normalize(s).filter { it.isLetterOrDigit() }
+    val want = key(name)
+    if (want.isEmpty()) return null
+    return apps.firstOrNull { key(it.first) == want }
+        ?: apps.filter { key(it.first).startsWith(want) }.singleOrNull()
+        ?: apps.filter { key(it.first).contains(want) }.singleOrNull()
+}
+
 /** The fixed sentences that work with the PC off. Anything else needs Claude and gets null. */
 fun parseCommand(spoken: String, today: LocalDate = LocalDate.now(), now: LocalDateTime? = null): Action? {
     val text = withoutWakeWord(spoken).trimEnd('.', '!', '?', ',', ' ')
@@ -329,6 +359,8 @@ fun parseCommand(spoken: String, today: LocalDate = LocalDate.now(), now: LocalD
     TICK.find(n)?.let { return Action.CompleteTodo(taskName(cut(it, 1))) }
     DONE_AFTER.find(n)?.let { return Action.CompleteTodo(taskName(cut(it, 1))) }
     DONE_BEFORE.find(n)?.let { return Action.CompleteTodo(taskName(cut(it, 1))) }
+    CALL.find(n)?.let { if (!LATER.containsMatchIn(it.groupValues[1])) return Action.Call(cut(it, 1)) }
+    OPEN_APP.find(n)?.let { return Action.OpenApp(cut(it, 1)) }
     REMOVE.find(n)?.let { return Action.RemoveTodo(taskName(cut(it, 1))) }
     ADD_TODO.find(n)?.let { return Action.AddTodo(taskName(cut(it, 1))) }
     return null
@@ -420,6 +452,8 @@ fun confirmation(a: Action): String = when (a) {
     is Action.AddReminder -> "Reminder set for \"${a.text}\", sir: " +
         (if (a.inMinutes != null) "in ${a.inMinutes} minutes." else listOfNotNull(a.date, a.time?.replace(':', '.')).joinToString(" ") + ".")
     is Action.RemoveReminder -> "Reminder removed, sir."
+    is Action.Call -> "Opening the dialer for ${a.who}, sir."
+    is Action.OpenApp -> "Opening ${a.name}, sir."
     Action.Listen, Action.ListenPlan -> "Listening, sir."
     Action.PlanTomorrow -> "Let us plan tomorrow, sir."
     is Action.SetSchedule -> "I have written the hourly plan, sir."
