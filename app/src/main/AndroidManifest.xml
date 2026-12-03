@@ -74,15 +74,18 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <receiver
-            android:name=".ReminderReceiver"
-            android:exported="true">
-            <!-- Only the system sends these two; the alarm itself names this class directly. -->
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
-
+    android:name=".ReminderReceiver"
+    android:exported="true"
+    android:enabled="true"
+    android:directBootAware="true">
+    <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+        <category android:name="android.intent.category.DEFAULT" />
+    </intent-filter>
+</receiver>
         <activity
             android:name=".AssistActivity"
             android:exported="true"
