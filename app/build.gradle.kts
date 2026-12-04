@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val anthropicKey = System.getenv("ANTHROPIC_API_KEY")?.trim() ?: ""
 val bridgeToken = File(rootDir, "bridge/.token").takeIf { it.exists() }?.readText()?.trim() ?: ""
 
 android {
@@ -17,6 +18,7 @@ android {
         versionCode = 1
         versionName = "0.1"
         buildConfigField("String", "BRIDGE_TOKEN", "\"$bridgeToken\"")
+        buildConfigField("String", "ANTHROPIC_API_KEY", "\"$anthropicKey\"")
         // The S23, and the emulator it's tested on.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

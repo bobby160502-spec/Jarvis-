@@ -28,7 +28,7 @@ class Bridge(private val base: String) {
     }
 
     /** True when the bridge answers quickly; Claude itself may still fail on a chat. */
-    fun isUp(): Boolean = runCatching {
+    fun isUp(): Boolean = base.isNotBlank() && runCatching {
         val c = URL("$base/health").openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 2_000
@@ -42,6 +42,7 @@ class Bridge(private val base: String) {
 
     /** Messages waiting at the bridge; each is delivered once. */
     fun news(): List<String> {
+        if (base.isBlank()) return emptyList()
         val c = URL("$base/news").openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 2_000
@@ -55,11 +56,13 @@ class Bridge(private val base: String) {
         }
     }
 
-    /** [session] picks the conversation on the PC, so he remembers what was said in it and only in it. */
+    /** [session] picks the conversation on the PC, so he remembers what was said in it and only in it. With no bridge, the phone asks Claude directly when a key was built in. */
     fun chat(message: String, context: String, session: String): Reply {
-        val body = JSONObject().put("message", message).put("context", context).put("session", session)
-        val o = JSONObject(post("/chat", body.toString(), 120_000))
-        return Reply(o.getString("tone"), o.getString("text"), actions(o.optJSONArray("actions")))
+        val o = if (base.isBlank()) DirectClaude.chat(message, context, session) else {
+            val body = JSONObject().put("message", message).put("context", context).put("session", session)
+            JSONObject(post("/chat", body.toString(), 120_000))
+        }
+        return Reply(o.optString("tone", "normal"), o.getString("text"), actions(o.optJSONArray("actions")))
     }
 
     /** The bridge has already filtered these; anything unknown here is still ignored. */
@@ -103,6 +106,7 @@ class Bridge(private val base: String) {
             "listen" -> Action.Listen
             "listen_plan" -> Action.ListenPlan
             "plan_tomorrow" -> Action.PlanTomorrow
+            "open_app" -> text.takeIf { it.isNotBlank() }?.let { Action.OpenApp(it) }
             "set_schedule" -> Action.SetSchedule(
                 o.getJSONArray("blocks").let { b ->
                     List(b.length()) { b.getJSONObject(it) }.mapNotNull { x ->
@@ -155,6 +159,7 @@ class Bridge(private val base: String) {
     }
 
     fun syncJournal(store: Store) {
+        if (base.isBlank()) return
         val lines = store.unsyncedJournal()
         if (lines.isEmpty()) return
         post("/journal", lines.joinToString("\n"), 10_000)

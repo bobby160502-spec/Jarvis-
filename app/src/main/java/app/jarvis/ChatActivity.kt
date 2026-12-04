@@ -45,7 +45,7 @@ class ChatActivity : Activity() {
     private val poll = object : Runnable {
         override fun run() {
             thread {
-                val up = bridge.isUp()
+                val up = bridge.isUp() || DirectClaude.available
                 if (up) jarvis.pullNews()
                 runOnUiThread { setOnline(up) }
             }
