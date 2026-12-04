@@ -20,10 +20,6 @@ enum class VoiceState { IDLE, LISTENING, THINKING, SPEAKING }
 /** What the voice service and whichever screens are open share, all within one process. */
 object Live {
     private val main = Handler(Looper.getMainLooper())
-
-    init {
-        if (DirectClaude.persona.isEmpty()) runCatching { DirectClaude.persona = ctx.assets.open("persona.md").bufferedReader().readText() }
-    }
     /** Each line with the session it went into. */
     val lines = CopyOnWriteArraySet<(ChatLine, String) -> Unit>()
     val tasks = CopyOnWriteArraySet<() -> Unit>()
@@ -49,6 +45,10 @@ class Jarvis(context: Context) {
     private val store = Store(ctx)
     private val bridge = Bridge(cfg.bridgeUrl)
     private val main = Handler(Looper.getMainLooper())
+
+    init {
+        if (DirectClaude.persona.isEmpty()) runCatching { DirectClaude.persona = ctx.assets.open("persona.md").bufferedReader().readText() }
+    }
 
     /** Uptime at which the clock app is ready for the next alarm of a batch. */
     private var alarmsFreeAt = 0L
